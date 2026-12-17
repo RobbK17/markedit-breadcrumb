@@ -1,6 +1,6 @@
 import { EditorSelection, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, showPanel, type Panel } from '@codemirror/view';
-import { breadcrumbAt, collectHeadings, type Heading, type SourceLine } from './headings';
+import { breadcrumbAt, collectHeadings, headingCollectDelay, type Heading, type SourceLine } from './headings';
 
 function sourceLines(state: EditorState): SourceLine[] {
   const lines: SourceLine[] = [];
@@ -21,21 +21,55 @@ function breadcrumbPanel(view: EditorView): Panel {
   dom.className = 'cm-breadcrumb';
   dom.setAttribute('aria-label', 'Heading path');
 
-  let cachedDoc: EditorState['doc'] | null = null;
+  let renderedDoc: EditorState['doc'] | null = null;
+  let collectedDoc: EditorState['doc'] | null = null;
   let cached: Heading[] = [];
   let shown: Heading[] = [];
+  let headingTimer: number | undefined;
+  let disposed = false;
 
-  const headingsFor = (state: EditorState): Heading[] => {
-    if (cachedDoc === state.doc) return cached;
-    cachedDoc = state.doc;
+  const clearHeadingTimer = () => {
+    if (headingTimer === undefined) return;
+    window.clearTimeout(headingTimer);
+    headingTimer = undefined;
+  };
+
+  const collectNow = (state: EditorState) => {
+    collectedDoc = state.doc;
     cached = collectHeadings(sourceLines(state));
-    return cached;
+  };
+
+  const scheduleCollect = (docChanged: boolean) => {
+    const state = view.state;
+    if (collectedDoc === state.doc) {
+      clearHeadingTimer();
+      return;
+    }
+    if (!docChanged && headingTimer !== undefined) return;
+
+    const delay = collectedDoc == null ? 0 : headingCollectDelay(state.doc.length);
+    if (delay === 0) {
+      clearHeadingTimer();
+      collectNow(state);
+      return;
+    }
+
+    clearHeadingTimer();
+    headingTimer = window.setTimeout(() => {
+      headingTimer = undefined;
+      if (disposed) return;
+      collectNow(view.state);
+      if (render()) view.requestMeasure();
+    }, delay);
   };
 
   const render = (): boolean => {
     const state = view.state;
+    const docChanged = renderedDoc !== state.doc;
+    renderedDoc = state.doc;
+    scheduleCollect(docChanged);
     const caretLine = state.doc.lineAt(state.selection.main.head).number;
-    const path = breadcrumbAt(headingsFor(state), caretLine);
+    const path = breadcrumbAt(cached, caretLine);
     const wasHidden = dom.hidden;
     dom.hidden = path.length === 0;
     if (samePath(shown, path)) return wasHidden !== dom.hidden;
@@ -75,6 +109,10 @@ function breadcrumbPanel(view: EditorView): Panel {
     top: true,
     update() {
       if (render()) view.requestMeasure();
+    },
+    destroy() {
+      disposed = true;
+      clearHeadingTimer();
     },
   };
 }

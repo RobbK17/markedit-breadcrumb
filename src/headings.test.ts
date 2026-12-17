@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { breadcrumbAt, collectHeadings, linesFromText } from './headings.ts';
+import { breadcrumbAt, collectHeadings, headingCollectDelay, linesFromText } from './headings.ts';
 
 function headingsIn(text: string) {
   return collectHeadings(linesFromText(text));
@@ -32,6 +32,18 @@ test('skips headings inside fenced code and YAML front matter', () => {
     '## After',
   ].join('\n');
   assert.deepEqual(headingsIn(text).map(heading => heading.text), ['Visible', 'After']);
+});
+
+test('a leading thematic break does not hide later headings', () => {
+  assert.deepEqual(headingsIn('---\n\n# Visible\n## After').map(heading => heading.text), ['Visible', 'After']);
+  assert.deepEqual(headingsIn('---\n# Visible\n\n---\n## After').map(heading => heading.text), ['Visible', 'After']);
+  assert.deepEqual(headingsIn('---\ntitle: Hidden\n# Still in front matter\n---\n# Visible').map(heading => heading.text), ['Visible']);
+});
+
+test('large documents wait before scanning again', () => {
+  assert.equal(headingCollectDelay(0), 0);
+  assert.equal(headingCollectDelay(50_000), 0);
+  assert.equal(headingCollectDelay(50_001), 250);
 });
 
 test('reads setext headings and leaves a lone rule alone', () => {

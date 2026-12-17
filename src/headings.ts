@@ -15,6 +15,16 @@ const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
 const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const FRONT_MATTER = /^---[ \t]*$/;
+const FRONT_MATTER_FIELD = /^[ \t]*[A-Za-z_][\w.-]*[ \t]*:/;
+
+/** Documents this size or smaller are scanned on each edit. */
+export const HEADING_SYNC_LIMIT = 50_000;
+
+export const HEADING_DEBOUNCE_MS = 250;
+
+export function headingCollectDelay(length: number): number {
+  return length <= HEADING_SYNC_LIMIT ? 0 : HEADING_DEBOUNCE_MS;
+}
 
 function atxText(raw: string | undefined): string {
   if (!raw) return '';
@@ -33,14 +43,26 @@ function fenceCloses(text: string, fence: { char: string; length: number }): boo
   return match[1][0] === fence.char && match[1].length >= fence.length && /^[ \t]*$/.test(text.slice(match[0].length));
 }
 
+/**
+ * Index of the first line after a leading YAML block.
+ * A lone `---` is a thematic break, so an unclosed opener does not swallow the document.
+ * A heading before any YAML field means the opener was not front matter.
+ */
+function frontMatterEnd(lines: readonly SourceLine[]): number {
+  if (lines.length === 0 || !FRONT_MATTER.test(lines[0].text)) return 0;
+  let sawField = false;
+  for (let index = 1; index < lines.length; index += 1) {
+    const text = lines[index].text;
+    if (FRONT_MATTER.test(text)) return index + 1;
+    if (!sawField && ATX.test(text) && atxText(ATX.exec(text)?.[2])) return 0;
+    if (FRONT_MATTER_FIELD.test(text)) sawField = true;
+  }
+  return 0;
+}
+
 export function collectHeadings(lines: readonly SourceLine[]): Heading[] {
   const headings: Heading[] = [];
-  let index = 0;
-  if (lines.length > 0 && FRONT_MATTER.test(lines[0].text)) {
-    index = 1;
-    while (index < lines.length && !FRONT_MATTER.test(lines[index].text)) index += 1;
-    index += 1;
-  }
+  let index = frontMatterEnd(lines);
 
   let fence: { char: string; length: number } | null = null;
   let previous: SourceLine | null = null;

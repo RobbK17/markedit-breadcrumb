@@ -9,7 +9,7 @@ The strip hides when the caret is above the first heading. **Extensions → Head
 In MarkEdit, open **Extensions → Actions → Install from URL…** and paste:
 
 ```
-https://github.com/RobbK17/markedit-breadcrumb/releases/download/v0.1.0/markedit-breadcrumb.js
+https://github.com/RobbK17/markedit-breadcrumb/releases/download/v0.1.1/markedit-breadcrumb.js
 ```
 
 Restart MarkEdit when it asks. To install by hand, save that file as:
